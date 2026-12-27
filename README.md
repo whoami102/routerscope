@@ -1,12 +1,47 @@
 # RouterScope
 Local network auditing for Linux. Use it only on networks you own or may assess.
 
-## Install (Fedora)
-    sudo dnf install iproute iputils iw avahi-tools hwdata NetworkManager
+## What it does
+RouterScope gives you a local, evidence-based view of your own network from a Linux machine. It identifies the gateway and LAN devices, checks common TCP services and TLS certificates, maps Wi-Fi access points and signal coverage, flags privacy and security weaknesses, matches observed product/version information against NVD/CISA KEV data, and writes private reports to `~/routerscope-reports/`.
+
+It is designed to be read-only and conservative:
+- Active checks are confirmed first, and LAN scanning is limited to private IPv4 ranges.
+- RouterScope does not ask for router passwords, SSH keys or SNMP strings.
+- Optional online lookups are described in the relevant command and README sections.
+- Reports and history stay on this computer.
+
+## Requirements
+- Linux with Python 3.13 or newer
+- `ip` and `ping` from `iproute2`/`iproute` and `iputils`
+- Optional: `iw`, `nmcli` (NetworkManager), `avahi-browse`, `hwdata`, and `tracepath`
+- Optional browser support: Playwright + Chromium for `router-login`
+
+## Install
+`install.sh` creates a project-local `.venv`, installs RouterScope and its test dependencies, and links `routerscope` into `~/.local/bin`.
+
+### Fedora
+    sudo dnf install python3 python3-pip iproute iputils iw avahi-tools hwdata NetworkManager
     ./install.sh
     routerscope
 
-`avahi-tools` (mDNS) and `hwdata` (vendor names) are optional. Remove with `./uninstall.sh`.
+### Debian / Ubuntu
+    sudo apt update
+    sudo apt install python3 python3-venv python3-pip iproute2 iputils-ping
+    # optional: iw, NetworkManager, mDNS and vendor names
+    sudo apt install iw network-manager avahi-daemon avahi-utils hwdata
+    ./install.sh
+    routerscope
+
+### Arch Linux
+    sudo pacman -S python python-pip iproute2 iputils
+    # optional: iw, NetworkManager, mDNS and vendor names
+    sudo pacman -S iw networkmanager avahi hwdata
+    ./install.sh
+    routerscope
+
+Python **3.13 or newer** is required; check with `python3 --version` before installing. If `routerscope` is not found after installation, run `.venv/bin/routerscope` or add `~/.local/bin` to your `PATH`. `routerscope doctor` lists optional tools and what they enable.
+
+Remove with `./uninstall.sh`. Reports in `~/routerscope-reports/` are kept.
 
 ## Use
 Run `routerscope` for the menu (options 1-13). Commands: `audit-network`, `router`, `network`, `history`, `certificate HOST`, `wifi-add`, `wifi-map`, `configure`, `vulnerabilities-update`, `wireless-scan`, `wifi-survey`, `wan-check ADDRESS`. Use `--help` for arguments.
@@ -53,6 +88,9 @@ A server without secure renegotiation is retried with legacy compatibility and r
 
 ## Limits
 Private /24 or smaller; a fixed list of common TCP ports; no UDP port scan. `wan-check` tests one public IPv4 address you retype. The topology is logical; cabling is not detected. Manufacturer advisories are only those NVD links. Wi-Fi signal from NetworkManager is a percentage; heatmaps use dBm from `iw`. Readings from nearby (not connected) access points come from recent scans and may be missing.
+
+## Contributing
+Read `CONTRIBUTING.md` before opening a pull request. Do not include reports, databases, real network details (MAC addresses, SSIDs, public IPs, serial numbers) or credentials in issues or commits. Add tests with fictional or scrubbed data and run `.venv/bin/pytest -q`.
 
 ## License
 GPL-3.0-or-later. See LICENSE.
