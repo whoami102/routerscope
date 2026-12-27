@@ -1,6 +1,7 @@
 """TCP port states and banner-based service evidence on private hosts."""
 import re
 import socket
+import ssl
 from concurrent.futures import ThreadPoolExecutor
 
 from routerscope.core.models import Service
@@ -10,7 +11,8 @@ PORTS = {**probe.PORTS, 25: "SMTP", 139: "NetBIOS", 445: "SMB", 515: "LPD",
          554: "RTSP", 631: "IPP", 3389: "RDP", 5000: "HTTP/UPnP", 5900: "VNC",
          9100: "Raw printing"}
 SPEAKS_FIRST = {21, 22, 23, 25, 5900}
-WEB = {80, 631, 5000, 8080}
+WEB = {80, 443, 631, 5000, 8080, 8443}
+TLS_PORTS = {443, 8443}
 PATTERNS = (  # (regex, product); the version is what the service itself claims
     (r"SSH-[\d.]+-OpenSSH_([\w.]+)", "OpenSSH"),
     (r"SSH-[\d.]+-dropbear_([\w.]+)", "Dropbear"),
@@ -29,6 +31,14 @@ def parse_banner(text: str) -> tuple[str, str]:
     return "", ""
 
 
+def _exchange(sock: socket.socket, host: str, port: int) -> str:
+    if port in WEB:
+        sock.sendall(f"HEAD / HTTP/1.0\r\nHost: {host}\r\n\r\n".encode())
+    data = sock.recv(2048)
+    text = data.decode("utf-8", "replace")
+    return "".join(c for c in text if c.isprintable() or c == "\n").strip()[:600]
+
+
 def banner(host: str, port: int, timeout: float = 2.0) -> str:
     """Read a greeting, or the reply to one HTTP HEAD. Never logs in."""
     if port not in SPEAKS_FIRST | WEB:
@@ -36,13 +46,15 @@ def banner(host: str, port: int, timeout: float = 2.0) -> str:
     try:
         with socket.create_connection((host, port), timeout) as sock:
             sock.settimeout(timeout)
-            if port in WEB:
-                sock.sendall(f"HEAD / HTTP/1.0\r\nHost: {host}\r\n\r\n".encode())
-            data = sock.recv(2048)
+            if port in TLS_PORTS:
+                # Routers commonly use self-signed certificates and old TLS stacks.
+                context = ssl._create_unverified_context()
+                context.options |= getattr(ssl, "OP_LEGACY_SERVER_CONNECT", 0x4)
+                with context.wrap_socket(sock, server_hostname=host) as tls:
+                    return _exchange(tls, host, port)
+            return _exchange(sock, host, port)
     except OSError:
         return ""
-    text = data.decode("utf-8", "replace")
-    return "".join(c for c in text if c.isprintable() or c == "\n").strip()[:600]
 
 
 def check(host: str, port: int) -> Service:

@@ -13,7 +13,7 @@ from routerscope.core import audit
 from routerscope.core.models import Gateway, NetworkInfo, Service
 from routerscope.database import db
 from routerscope.devices import scan
-from routerscope.discovery import identity, infrastructure
+from routerscope.discovery import identity, infrastructure, services
 from routerscope.intelligence import vulnerabilities as v
 from routerscope.intelligence.applicability import assess, component
 from routerscope.security import tls
@@ -137,6 +137,36 @@ def test_tls_details_and_legacy_fallback(monkeypatch, tmp_path):
     if not default:
         assert result["Secure renegotiation"] == "not supported"
         assert (ssl.CERT_REQUIRED, True) in used  # legacy retry still verifies
+
+
+def test_https_service_banner(tmp_path, monkeypatch):
+    assert {443, 8443} <= services.TLS_PORTS and {443, 8443} <= services.WEB
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(_certificate(tmp_path))
+    server = socket.create_server(("127.0.0.1", 0))
+    port = server.getsockname()[1]
+
+    def serve():
+        for _ in range(2):  # one state check, one TLS banner exchange
+            try:
+                conn, _ = server.accept()
+            except OSError:
+                return
+            try:
+                with context.wrap_socket(conn, server_side=True) as tls:
+                    tls.recv(1024)
+                    tls.sendall(b"HTTP/1.1 200 OK\r\nServer: lighttpd/1.4.55\r\n\r\n")
+            except OSError:
+                pass
+
+    threading.Thread(target=serve, daemon=True).start()
+    monkeypatch.setattr(services, "WEB", {port})
+    monkeypatch.setattr(services, "TLS_PORTS", {port})
+    found = services.check("127.0.0.1", port)
+    server.close()
+    assert (found.state, found.product, found.version) == ("open", "lighttpd", "1.4.55")
+    assert found.evidence == "Server: lighttpd/1.4.55"
+    assert v.banner_cpe(found.product, found.version) == "cpe:2.3:a:lighttpd:lighttpd:1.4.55"
 
 
 def test_report_counts_match(monkeypatch, tmp_path):
